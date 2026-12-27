@@ -1,0 +1,11 @@
+module(
+    name = "seerrmcp",
+    version = "0.1.0",
+)
+
+# Only raises the version gazelle resolves, which clashes with rules_cc 0.2.31 on macOS.
+bazel_dep(name = "apple_support", version = "2.14.0")
+
+include("//tools/modules:go.MODULE.bazel")
+include("//tools/modules:images.MODULE.bazel")
+include("//tools/modules:toolchain.MODULE.bazel")

@@ -1,0 +1,18 @@
+# Queue a PR by adding the `queue` label or commenting `@mergifyio queue`.
+# One PR at a time: Mergify merges main into the PR branch, waits for
+# BuildBuddy to rerun presubmit on it, then squash-merges.
+merge_queue:
+  max_parallel_checks: 2
+
+queue_rules:
+  - name: default
+    merge_method: squash
+    queue_conditions:
+      - base=main
+      - check-success=presubmit
+
+# Auto-queue labeled PRs. This is a Merge Protections setting, so it works
+# without Mergify's Workflow Automation product (pull_request_rules don't).
+merge_protections_settings:
+  auto_merge_conditions:
+    - label=queue
