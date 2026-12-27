@@ -1,0 +1,23 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+
+go_library(
+    name = "seerrmcp_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/justinswe/seerrmcp/cmd/seerrmcp",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//internal/server",
+        "@com_github_justinswe_std//app",
+        "@com_github_justinswe_std//errors",
+        "@com_github_spf13_cobra//:cobra",
+        "@org_uber_go_zap//:zap",
+    ],
+)
+
+go_binary(
+    name = "seerrmcp",
+    embed = [":seerrmcp_lib"],
+    pure = "on",
+    visibility = ["//visibility:public"],
+    x_defs = {"main.version": module_version()},
+)

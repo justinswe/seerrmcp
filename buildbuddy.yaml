@@ -1,0 +1,40 @@
+actions:
+  # BuildBuddy injects RBE authentication; workflow steps must not inspect user rc files.
+  # Bazel uploads its client environment with the build events, so every step that runs Bazel
+  # unsets the Docker Hub credentials first.
+  # GIT_DEFAULT_HASH makes the runner's git init match this repository's SHA-256 object format.
+  - name: presubmit
+    container_image: "ubuntu-24.04"
+    env:
+      GIT_DEFAULT_HASH: sha256
+    resource_requests:
+      cpu: 2000m
+      memory: 6GB
+    triggers:
+      pull_request:
+        branches:
+          - main
+        merge_with_base: true
+    steps:
+      - run: env -u DOCKERHUB_USERNAME -u DOCKERHUB_TOKEN bazel test --config=rbe --config=ci //...
+
+  - name: publish
+    container_image: "ubuntu-24.04"
+    env:
+      GIT_DEFAULT_HASH: sha256
+    resource_requests:
+      cpu: 2000m
+      memory: 6GB
+    triggers:
+      push:
+        branches:
+          - main
+    steps:
+      - run: env -u DOCKERHUB_USERNAME -u DOCKERHUB_TOKEN bazel test --config=rbe --config=ci //...
+      - run: env -u DOCKERHUB_USERNAME -u DOCKERHUB_TOKEN bazel run --config=rbe --config=ci --stamp --script_path=push.sh //:image_push
+      - run: |
+          set -euo pipefail
+          export DOCKER_CONFIG="$(mktemp -d)"
+          trap 'rm -rf -- "${DOCKER_CONFIG}"' EXIT
+          printf '%s' "${DOCKERHUB_TOKEN}" | docker login --username "${DOCKERHUB_USERNAME}" --password-stdin docker.io
+          ./push.sh
