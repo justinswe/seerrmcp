@@ -1,4 +1,4 @@
-// Package server serves MCP over stateless HTTP.
+// Package server serves Seerr media requests as MCP tools over stateless HTTP.
 package server
 
 import (
@@ -10,6 +10,15 @@ import (
 
 	"github.com/justinswe/std/errors"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+)
+
+const (
+	// minTokenLength makes guessing the token hopeless.
+	minTokenLength = 32
+	// maxRequestBody caps a tool call, which is a few hundred bytes.
+	maxRequestBody = 64 << 10
 )
 
 // listTTL is how long a client may reuse the tool list, which changes only with a release.
@@ -19,23 +28,37 @@ const listTTL = time.Hour
 type Options struct {
 	// Version is reported to clients as the server version.
 	Version string
-	// AuthToken is the bearer token every MCP request must present.
+	// AuthToken is the bearer token every MCP request must present, at least 32 characters long.
 	AuthToken string
+	// SeerrURL is the address of Seerr, without the API path.
+	SeerrURL string
+	// SeerrAPIKey is the API key from the Seerr settings.
+	SeerrAPIKey string
+	// SeerrUserID is the Seerr user the tools act as, whose permissions limit them.
+	SeerrUserID int
 }
 
 // NewHandler returns the HTTP handler for the MCP endpoint and the health probe.
 func NewHandler(opts Options) (http.Handler, error) {
 	token := strings.TrimSpace(opts.AuthToken)
-	if token == "" {
-		return nil, errors.New("--mcp-auth-token is required")
+	if len(token) < minTokenLength {
+		return nil, errors.Errorf("--mcp-auth-token must have at least %d characters", minTokenLength)
+	}
+	seerr, err := newSeerrClient(opts.SeerrURL, opts.SeerrAPIKey, opts.SeerrUserID)
+	if err != nil {
+		return nil, err
 	}
 	mcpServer := newMCPServer(opts)
+	if err := addTools(mcpServer, seerr); err != nil {
+		return nil, err
+	}
 	streamable := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return mcpServer },
 		&mcp.StreamableHTTPOptions{
 			Stateless:                    true,
 			JSONResponse:                 true,
 			PropagateRequestCancellation: true,
+			MaxRequestBodyBytes:          maxRequestBody,
 		},
 	)
 
@@ -49,6 +72,7 @@ func NewHandler(opts Options) (http.Handler, error) {
 // newMCPServer builds the MCP server that answers every request.
 func newMCPServer(opts Options) *mcp.Server {
 	return mcp.NewServer(&mcp.Implementation{Name: "seerrmcp", Version: opts.Version}, &mcp.ServerOptions{
+		Instructions: instructions,
 		// Naming the capabilities drops the SDK's default logging capability, which the spec deprecates.
 		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 		SetCacheable: func(_ context.Context, _ mcp.Request, c *mcp.Cacheable) {
@@ -59,12 +83,18 @@ func newMCPServer(opts Options) *mcp.Server {
 	})
 }
 
-// requireBearer rejects requests that do not present the token.
+// requireBearer rejects and logs requests that do not present the token.
 func requireBearer(token string, next http.Handler) http.Handler {
+	// Sampling keeps a flood of guesses from filling the log.
+	log := zap.L().WithOptions(zap.WrapCore(func(core zapcore.Core) zapcore.Core {
+		return zapcore.NewSamplerWithOptions(core, time.Second, 10, 100)
+	}))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		scheme, presented, _ := strings.Cut(r.Header.Get("Authorization"), " ")
 		valid := subtle.ConstantTimeCompare([]byte(strings.TrimSpace(presented)), []byte(token)) == 1
 		if !strings.EqualFold(scheme, "Bearer") || !valid {
+			log.Warn("Rejected a request without a valid token", zap.String("remote_addr", r.RemoteAddr),
+				zap.String("forwarded_for", shorten(r.Header.Get("X-Forwarded-For"), 100)))
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return

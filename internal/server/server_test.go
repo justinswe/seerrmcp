@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,14 +13,19 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
-const testToken = "secret"
+const testToken = "0123456789abcdef0123456789abcdef"
+
+// testOptions is a valid configuration for tests that never reach Seerr.
+var testOptions = Options{Version: "test", AuthToken: testToken, SeerrURL: "http://seerr.invalid", SeerrAPIKey: "key", SeerrUserID: 2}
 
 // newTestServer starts the handler on a local port.
-func newTestServer(t *testing.T) *httptest.Server {
+func newTestServer(t *testing.T, opts Options) *httptest.Server {
 	t.Helper()
-	handler, err := NewHandler(Options{Version: "test", AuthToken: testToken})
+	handler, err := NewHandler(opts)
 	require.NoError(t, err)
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
@@ -46,21 +52,30 @@ func post(t *testing.T, srv *httptest.Server, body string, headers map[string]st
 
 const legacyInitialize = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}`
 
-func TestNewHandlerRequiresToken(t *testing.T) {
-	_, err := NewHandler(Options{AuthToken: " "})
-	require.ErrorContains(t, err, "--mcp-auth-token")
+func TestNewHandlerRejectsIncompleteOptions(t *testing.T) {
+	for flag, spoil := range map[string]func(*Options){
+		"--mcp-auth-token": func(o *Options) { o.AuthToken = testToken[1:] + " " },
+		"--seerr-url":      func(o *Options) { o.SeerrURL = "seerr:5055" },
+		"--seerr-api-key":  func(o *Options) { o.SeerrAPIKey = "" },
+		"--seerr-user-id":  func(o *Options) { o.SeerrUserID = 1 },
+	} {
+		opts := testOptions
+		spoil(&opts)
+		_, err := NewHandler(opts)
+		require.ErrorContains(t, err, flag)
+	}
 }
 
 func TestAuthorization(t *testing.T) {
-	srv := newTestServer(t)
+	srv := newTestServer(t, testOptions)
 	for header, want := range map[string]int{
-		"":              http.StatusUnauthorized,
-		"Bearer":        http.StatusUnauthorized,
-		"Bearer wrong":  http.StatusUnauthorized,
-		"Basic secret":  http.StatusUnauthorized,
-		"secret":        http.StatusUnauthorized,
-		"Bearer secret": http.StatusOK,
-		"bearer secret": http.StatusOK,
+		"":                    http.StatusUnauthorized,
+		"Bearer":              http.StatusUnauthorized,
+		"Bearer wrong":        http.StatusUnauthorized,
+		"Basic " + testToken:  http.StatusUnauthorized,
+		testToken:             http.StatusUnauthorized,
+		"Bearer " + testToken: http.StatusOK,
+		"bearer " + testToken: http.StatusOK,
 	} {
 		t.Run(header, func(t *testing.T) {
 			resp, _ := post(t, srv, legacyInitialize, map[string]string{"Authorization": header})
@@ -73,7 +88,7 @@ func TestAuthorization(t *testing.T) {
 }
 
 func TestOrigin(t *testing.T) {
-	srv := newTestServer(t)
+	srv := newTestServer(t, testOptions)
 	for origin, want := range map[string]int{
 		"https://evil.example": http.StatusForbidden,
 		srv.URL:                http.StatusOK,
@@ -87,7 +102,7 @@ func TestOrigin(t *testing.T) {
 }
 
 func TestLegacyInitializeIsStatelessJSON(t *testing.T) {
-	resp, body := post(t, newTestServer(t), legacyInitialize, map[string]string{"Authorization": "Bearer " + testToken})
+	resp, body := post(t, newTestServer(t, testOptions), legacyInitialize, map[string]string{"Authorization": "Bearer " + testToken})
 
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 	assert.Contains(t, resp.Header.Get("Content-Type"), "application/json")
@@ -98,12 +113,12 @@ func TestLegacyInitializeIsStatelessJSON(t *testing.T) {
 
 func TestOversizedBodyIsRejected(t *testing.T) {
 	body := `{"jsonrpc":"2.0","id":1,"method":"` + strings.Repeat("a", int(mcp.DefaultMaxRequestBodyBytes)) + `"}`
-	resp, _ := post(t, newTestServer(t), body, map[string]string{"Authorization": "Bearer " + testToken})
+	resp, _ := post(t, newTestServer(t, testOptions), body, map[string]string{"Authorization": "Bearer " + testToken})
 	assert.Equal(t, http.StatusRequestEntityTooLarge, resp.StatusCode)
 }
 
 func TestHealthzNeedsNoToken(t *testing.T) {
-	srv := newTestServer(t)
+	srv := newTestServer(t, testOptions)
 	resp, err := srv.Client().Get(srv.URL + "/healthz")
 	require.NoError(t, err)
 	defer resp.Body.Close()
@@ -133,7 +148,7 @@ func connect(t *testing.T, srv *httptest.Server) *mcp.ClientSession {
 }
 
 func TestDiscoverOffersCurrentProtocol(t *testing.T) {
-	session := connect(t, newTestServer(t))
+	session := connect(t, newTestServer(t, testOptions))
 
 	discovered, err := session.Discover(t.Context(), nil)
 	require.NoError(t, err)
@@ -144,4 +159,30 @@ func TestDiscoverOffersCurrentProtocol(t *testing.T) {
 	assert.Contains(t, string(text), `"cacheScope":"private"`)
 	assert.Contains(t, string(text), `"ttlMs":3600000`)
 	assert.NotContains(t, string(text), `"logging"`)
+}
+
+func TestRejectedTokensAreLogged(t *testing.T) {
+	core, logs := observer.New(zap.InfoLevel)
+	t.Cleanup(zap.ReplaceGlobals(zap.New(core)))
+	srv := newTestServer(t, testOptions)
+
+	for range 50 {
+		resp, _ := post(t, srv, "{}", map[string]string{"Authorization": "Bearer guess", "X-Forwarded-For": "203.0.113.7"})
+		require.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+	}
+
+	rejected := logs.FilterMessage("Rejected a request without a valid token")
+	require.Positive(t, rejected.Len())
+	assert.Less(t, rejected.Len(), 40, "a flood of guesses must not fill the log")
+	assert.Equal(t, "203.0.113.7", rejected.All()[0].ContextMap()["forwarded_for"])
+	assert.NotContains(t, fmt.Sprint(logs.All()), "guess")
+}
+
+func TestLargeRequestIsRefused(t *testing.T) {
+	srv := newTestServer(t, testOptions)
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"request_media","arguments":{"media_id":"tv:1396","seasons":[1` + strings.Repeat(",1", maxRequestBody/2) + `]}}}`
+
+	resp, _ := post(t, srv, body, map[string]string{"Authorization": "Bearer " + testToken})
+
+	assert.Equal(t, http.StatusRequestEntityTooLarge, resp.StatusCode)
 }

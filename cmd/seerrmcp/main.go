@@ -44,7 +44,10 @@ func newRootCommand() *cobra.Command {
 	}
 	flags := command.Flags()
 	flags.StringVar(&addr, "addr", ":8080", "TCP address the HTTP server listens on")
-	flags.StringVar(&opts.AuthToken, "mcp-auth-token", "", "Bearer token every MCP request must present; required")
+	flags.StringVar(&opts.AuthToken, "mcp-auth-token", "", "Bearer token every MCP request must present, at least 32 characters; required")
+	flags.StringVar(&opts.SeerrURL, "seerr-url", "", "Address of Seerr, such as http://seerr:5055; required")
+	flags.StringVar(&opts.SeerrAPIKey, "seerr-api-key", "", "API key from the Seerr settings; required")
+	flags.IntVar(&opts.SeerrUserID, "seerr-user-id", 0, "Seerr user the tools act as, whose permissions limit them; required")
 
 	command.AddCommand(&cobra.Command{
 		Use:   "version",
@@ -60,9 +63,10 @@ func serve(ctx context.Context, addr string, handler http.Handler) error {
 		Addr:              addr,
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       30 * time.Second,
+		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    16 << 10,
 	}
 	served := make(chan error, 1)
 	go func() { served <- srv.ListenAndServe() }()
