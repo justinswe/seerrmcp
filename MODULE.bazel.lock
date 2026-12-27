@@ -573,6 +573,11 @@
     "@@gazelle+//:extensions.bzl%go_deps": {
       "required_mod_files_v1": [
         {
+          "importpath": "github.com/google/jsonschema-go",
+          "sha256": "086d9173533b956699bab1acfe572713bb2f4e88b060e1c1daef5c20dd68cb85",
+          "version": "v0.4.3"
+        },
+        {
           "importpath": "github.com/justinswe/std",
           "sha256": "c2e3183687615ea34ec25765099fe7f551d63bbf8fb9ba7014c31a7578796eed",
           "version": "v1.2.0"
@@ -596,11 +601,6 @@
           "importpath": "go.uber.org/zap",
           "sha256": "19c87bf7cc2c86609e42258a6b08dbb28da81b9fbc33e2af40c6e785573d5d17",
           "version": "v1.28.0"
-        },
-        {
-          "importpath": "github.com/google/jsonschema-go",
-          "sha256": "086d9173533b956699bab1acfe572713bb2f4e88b060e1c1daef5c20dd68cb85",
-          "version": "v0.4.3"
         },
         {
           "importpath": "github.com/inconshreveable/mousetrap",

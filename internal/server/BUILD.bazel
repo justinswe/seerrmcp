@@ -2,22 +2,37 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "server",
-    srcs = ["server.go"],
+    srcs = [
+        "media.go",
+        "read.go",
+        "seerr.go",
+        "server.go",
+        "tools.go",
+        "write.go",
+    ],
     importpath = "github.com/justinswe/seerrmcp/internal/server",
     visibility = ["//:__subpackages__"],
     deps = [
+        "@com_github_google_jsonschema_go//jsonschema",
         "@com_github_justinswe_std//errors",
         "@com_github_modelcontextprotocol_go_sdk//mcp",
+        "@org_uber_go_zap//:zap",
+        "@org_uber_go_zap//zapcore",
     ],
 )
 
 go_test(
     name = "server_test",
-    srcs = ["server_test.go"],
+    srcs = [
+        "server_test.go",
+        "tools_test.go",
+    ],
     embed = [":server"],
     deps = [
         "@com_github_modelcontextprotocol_go_sdk//mcp",
         "@com_github_stretchr_testify//assert",
         "@com_github_stretchr_testify//require",
+        "@org_uber_go_zap//:zap",
+        "@org_uber_go_zap//zaptest/observer",
     ],
 )
