@@ -234,6 +234,9 @@ type seerrRequest struct {
 	ProfileName string        `json:"profileName"`
 	Media       seerrMedia    `json:"media"`
 	Seasons     []seerrSeason `json:"seasons"`
+	RequestedBy struct {
+		ID int `json:"id"`
+	} `json:"requestedBy"`
 }
 
 // seerrService is a Radarr or Sonarr server that Seerr sends requests to.

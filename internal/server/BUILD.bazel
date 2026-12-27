@@ -16,6 +16,7 @@ go_library(
         "@com_github_google_jsonschema_go//jsonschema",
         "@com_github_justinswe_std//errors",
         "@com_github_modelcontextprotocol_go_sdk//mcp",
+        "@org_golang_x_time//rate",
         "@org_uber_go_zap//:zap",
         "@org_uber_go_zap//zapcore",
     ],

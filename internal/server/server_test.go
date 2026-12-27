@@ -167,7 +167,7 @@ func TestRejectedTokensAreLogged(t *testing.T) {
 	srv := newTestServer(t, testOptions)
 
 	for range 50 {
-		resp, _ := post(t, srv, "{}", map[string]string{"Authorization": "Bearer guess", "X-Forwarded-For": "203.0.113.7"})
+		resp, _ := post(t, srv, "{}", map[string]string{"Authorization": "Bearer guess", "X-Forwarded-For": strings.Repeat("9", 200) + ", 203.0.113.7"})
 		require.Equal(t, http.StatusUnauthorized, resp.StatusCode)
 	}
 
@@ -176,6 +176,28 @@ func TestRejectedTokensAreLogged(t *testing.T) {
 	assert.Less(t, rejected.Len(), 40, "a flood of guesses must not fill the log")
 	assert.Equal(t, "203.0.113.7", rejected.All()[0].ContextMap()["forwarded_for"])
 	assert.NotContains(t, fmt.Sprint(logs.All()), "guess")
+}
+
+func TestRateLimit(t *testing.T) {
+	srv := newTestServer(t, testOptions)
+	valid := map[string]string{"Authorization": "Bearer " + testToken}
+
+	for range 2 * callBurst {
+		resp, _ := post(t, srv, legacyInitialize, map[string]string{"Authorization": "Bearer guess"})
+		require.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+	}
+	_, text := post(t, srv, legacyInitialize, valid)
+	require.NotContains(t, text, "too many calls", "guesses must not use up the limit")
+
+	// One request can hold a batch of calls, and each of them counts.
+	batch := make([]string, 10*callBurst)
+	for i := range batch {
+		batch[i] = fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"ping"}`, i+1)
+	}
+	_, text = post(t, srv, "["+strings.Join(batch, ",")+"]", valid)
+	answered := strings.Count(text, `"result":{`)
+	assert.InDelta(t, callBurst, answered, callsPerSecond, "answered calls")
+	assert.Equal(t, len(batch), answered+strings.Count(text, "too many calls"))
 }
 
 func TestLargeRequestIsRefused(t *testing.T) {

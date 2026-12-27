@@ -104,6 +104,11 @@ type cancelOutput struct {
 // cancelRequest implements cancel_request.
 func (c *seerrClient) cancelRequest(ctx context.Context, in cancelInput) (cancelOutput, error) {
 	if err := c.do(ctx, http.MethodDelete, fmt.Sprintf("/request/%d", in.RequestID), nil, nil, nil); err != nil {
+		// One answer for both, so that nobody can probe which requests exist.
+		var refused *seerrError
+		if errors.As(err, &refused) && (refused.status == http.StatusUnauthorized || refused.status == http.StatusNotFound) {
+			return cancelOutput{}, errors.Errorf("request %d is not one of yours that waits for approval: see list_requests", in.RequestID)
+		}
 		return cancelOutput{}, errors.Wrapf(err, "cancel request %d", in.RequestID)
 	}
 	return cancelOutput{RequestID: in.RequestID, Canceled: true}, nil
