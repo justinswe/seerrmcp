@@ -603,6 +603,11 @@
           "version": "v1.28.0"
         },
         {
+          "importpath": "golang.org/x/time",
+          "sha256": "6149b2491c92f67545fc5da0083a791e369b3f99670d30f52bde0604c48c9e69",
+          "version": "v0.15.0"
+        },
+        {
           "importpath": "github.com/inconshreveable/mousetrap",
           "sha256": "1c1b15911aa8a0bd5cd0f6670ec23d1086496f3615fdf53306aff2b476ce9be1",
           "version": "v1.1.0"
@@ -661,11 +666,6 @@
           "importpath": "golang.org/x/text",
           "sha256": "5114acdbfab7e7a097808d0bd4cdf06e3a3043e4bc5e4e4974715d664502698a",
           "version": "v0.28.0"
-        },
-        {
-          "importpath": "golang.org/x/time",
-          "sha256": "6149b2491c92f67545fc5da0083a791e369b3f99670d30f52bde0604c48c9e69",
-          "version": "v0.15.0"
         },
         {
           "importpath": "github.com/bazel-contrib/bazel-gazelle/v2",

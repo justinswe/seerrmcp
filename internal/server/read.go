@@ -196,6 +196,10 @@ func (c *seerrClient) getMedia(ctx context.Context, in mediaInput) (mediaDetails
 	}
 	out.Qualities, out.DefaultQuality = options.names(), options.name(options.defaultID)
 	for _, request := range media.Requests {
+		// Seerr also returns the requests of other people here.
+		if strconv.Itoa(request.RequestedBy.ID) != c.userID {
+			continue
+		}
 		request.ProfileName = options.name(request.ProfileID)
 		out.Requests = append(out.Requests, summarize(request, ref))
 	}

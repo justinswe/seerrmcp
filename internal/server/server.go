@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
+	"golang.org/x/time/rate"
 )
 
 const (
@@ -19,6 +20,9 @@ const (
 	minTokenLength = 32
 	// maxRequestBody caps a tool call, which is a few hundred bytes.
 	maxRequestBody = 64 << 10
+	// callsPerSecond and callBurst cap what the token can ask of Seerr.
+	callsPerSecond = 5
+	callBurst      = 30
 )
 
 // listTTL is how long a client may reuse the tool list, which changes only with a release.
@@ -49,6 +53,7 @@ func NewHandler(opts Options) (http.Handler, error) {
 		return nil, err
 	}
 	mcpServer := newMCPServer(opts)
+	mcpServer.AddReceivingMiddleware(limitRate)
 	if err := addTools(mcpServer, seerr); err != nil {
 		return nil, err
 	}
@@ -83,6 +88,17 @@ func newMCPServer(opts Options) *mcp.Server {
 	})
 }
 
+// limitRate refuses calls beyond the rate that agents need. It counts messages, because one HTTP request can hold many.
+func limitRate(next mcp.MethodHandler) mcp.MethodHandler {
+	limiter := rate.NewLimiter(callsPerSecond, callBurst)
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		if !limiter.Allow() {
+			return nil, errors.New("too many calls: wait a second and try again")
+		}
+		return next(ctx, method, req)
+	}
+}
+
 // requireBearer rejects and logs requests that do not present the token.
 func requireBearer(token string, next http.Handler) http.Handler {
 	// Sampling keeps a flood of guesses from filling the log.
@@ -93,8 +109,10 @@ func requireBearer(token string, next http.Handler) http.Handler {
 		scheme, presented, _ := strings.Cut(r.Header.Get("Authorization"), " ")
 		valid := subtle.ConstantTimeCompare([]byte(strings.TrimSpace(presented)), []byte(token)) == 1
 		if !strings.EqualFold(scheme, "Bearer") || !valid {
+			// The Gateway adds the caller's address last; the caller may have written the rest.
+			hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
 			log.Warn("Rejected a request without a valid token", zap.String("remote_addr", r.RemoteAddr),
-				zap.String("forwarded_for", shorten(r.Header.Get("X-Forwarded-For"), 100)))
+				zap.String("forwarded_for", shorten(strings.TrimSpace(hops[len(hops)-1]), 100)))
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return

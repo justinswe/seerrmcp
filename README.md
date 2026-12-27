@@ -40,6 +40,9 @@ permissions, Request and Advanced Requests. Its requests then wait for a person 
 Advanced Requests, Seerr ignores the chosen quality. Do not add Manage Requests: it approves every request at once and
 lets the tools cancel other people's.
 
+The token may make 5 calls a second, in bursts of up to 30. Requests that other people made in Seerr are not shown, only
+the status of the title.
+
 Seerr's separate 4K servers are not used: 4K is one of the qualities a request can name.
 
 ## Develop

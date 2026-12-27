@@ -34,7 +34,7 @@ type fakeSeerr struct {
 // Trimmed copies of real Seerr 3.2.0 responses.
 const (
 	duneMovie = `{"id":438631,"title":"Dune","releaseDate":"2021-09-15","overview":"Paul Atreides travels to the most dangerous planet in the universe.","runtime":155,"status":"Released","genres":[{"id":878,"name":"Science Fiction"}],
-		"mediaInfo":{"id":101,"tmdbId":438631,"status":3,"requests":[{"id":7,"type":"movie","status":2,"profileId":5,"createdAt":"2026-12-27T04:00:00.000Z","requestedBy":{"displayName":"agent"}}],
+		"mediaInfo":{"id":101,"tmdbId":438631,"status":3,"requests":[{"id":7,"type":"movie","status":2,"profileId":5,"createdAt":"2026-12-27T04:00:00.000Z","requestedBy":{"id":2}},{"id":9,"type":"movie","status":1,"requestedBy":{"id":3}}],
 		"downloadStatus":[{"title":"Dune.2021.2160p","size":1000,"sizeLeft":250,"status":"downloading","timeLeft":"00:10:00"}]}}`
 	arrival   = `{"id":329865,"title":"Arrival","releaseDate":"2016-11-10","mediaInfo":{"id":103,"status":1,"status4k":5,"externalServiceId4k":63}}`
 	alien     = `{"id":348,"title":"Alien","releaseDate":"1979-05-25","mediaInfo":{"id":104,"status":3,"externalServiceId":64}}`
@@ -44,7 +44,7 @@ const (
 	breakingBad = `{"id":1396,"name":"Breaking Bad","firstAirDate":"2008-01-20","overview":"A chemistry teacher.","status":"Ended",
 		"seasons":[{"seasonNumber":0,"episodeCount":9},{"seasonNumber":1,"episodeCount":7},{"seasonNumber":2,"episodeCount":13},{"seasonNumber":3,"episodeCount":13}],
 		"mediaInfo":{"id":102,"tmdbId":1396,"status":4,"seasons":[{"seasonNumber":1,"status":5},{"seasonNumber":2,"status":1}],
-		"requests":[{"id":8,"type":"tv","status":1,"seasons":[{"seasonNumber":2,"status":1}]}],"downloadStatus":[]}}`
+		"requests":[{"id":8,"type":"tv","status":1,"requestedBy":{"id":2},"seasons":[{"seasonNumber":2,"status":1}]}],"downloadStatus":[]}}`
 	servers  = `[{"id":1,"is4k":true,"isDefault":true,"activeProfileId":9},{"id":0,"is4k":false,"isDefault":true,"activeProfileId":5}]`
 	profiles = `{"profiles":[{"id":3,"name":"720p"},{"id":4,"name":"1080p"},{"id":5,"name":"4K"}]}`
 	search   = `{"page":1,"totalPages":3,"results":[
@@ -315,6 +315,12 @@ func TestToolErrorsTellTheAgentWhatToDo(t *testing.T) {
 			want: "No seasons available to request",
 		},
 
+		{name: "cancel the request of somebody else", tool: "cancel_request", args: map[string]any{"request_id": 9},
+			setup: func(f *fakeSeerr) { f.statuses["DELETE /api/v1/request/9"] = http.StatusUnauthorized },
+			want:  "request 9 is not one of yours that waits for approval"},
+		{name: "cancel a request that does not exist", tool: "cancel_request", args: map[string]any{"request_id": 9},
+			setup: func(f *fakeSeerr) { f.statuses["DELETE /api/v1/request/9"] = http.StatusNotFound },
+			want:  "request 9 is not one of yours that waits for approval"},
 		{name: "specials of a complete series", tool: "request_media", args: map[string]any{"media_id": "tv:1", "seasons": []int{0}},
 			setup: func(f *fakeSeerr) {
 				f.replies["GET /api/v1/tv/1"] = `{"id":1,"name":"Whole","seasons":[{"seasonNumber":0}],"mediaInfo":{"status":5}}`
